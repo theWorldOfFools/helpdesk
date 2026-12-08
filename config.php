@@ -240,6 +240,7 @@ function sanitizeRichTextDom($html)
         'h1' => [], 'h2' => [], 'h3' => [], 'h4' => [], 'h5' => [], 'h6' => [],
         'hr' => [], 'span' => [], 'div' => [], 'figure' => [], 'figcaption' => [],
         'img' => ['src', 'alt', 'title'], 'table' => [], 'colgroup' => [], 'col' => [],
+        'video' => ['src', 'controls', 'poster', 'width', 'height', 'muted', 'loop', 'playsinline'],
         'thead' => [], 'tbody' => [], 'tr' => [],
         'th' => ['colspan', 'rowspan'], 'td' => ['colspan', 'rowspan'],
     ];
@@ -247,7 +248,7 @@ function sanitizeRichTextDom($html)
     $drop = array_fill_keys([
         'script', 'style', 'iframe', 'object', 'embed', 'applet', 'form', 'input',
         'button', 'select', 'textarea', 'option', 'link', 'meta', 'base', 'svg',
-        'math', 'template', 'noscript', 'video', 'audio', 'source', 'canvas',
+        'math', 'template', 'noscript', 'audio', 'source', 'canvas',
         'title', 'head',
     ], true);
 
@@ -317,9 +318,12 @@ function sanitizeRichTextChildren(DOMNode $node, array $allowed, array $drop)
 
         if (isset($allowed[$tag])) {
             sanitizeRichTextAttributes($child, $tag, $allowed[$tag]);
-            if ($tag === 'img' && !$child->hasAttribute('src')) {
+            if (($tag === 'img' || $tag === 'video') && !$child->hasAttribute('src')) {
                 $node->removeChild($child);
+                continue;
             }
+            // Video di komentar harus selalu punya kontrol pemutar.
+            if ($tag === 'video') $child->setAttribute('controls', '');
             continue;
         }
 
@@ -356,13 +360,27 @@ function sanitizeRichTextAttributes(DOMElement $el, $tag, array $allowed)
 
         if ($lower === 'src') {
             $trimmed = trim($value);
+            if ($tag === 'video') {
+                if (!editor_is_local_video_src($trimmed)) {
+                    $el->removeAttribute($name);
+                }
+                continue;
+            }
             if (!preg_match('#^(?:\./|/)?uploads/(?:editor|tickets|change_requests)/[A-Za-z0-9._-]+\.(?:jpe?g|png|gif|webp)$#i', $trimmed)) {
                 $el->removeAttribute($name);
             }
             continue;
         }
 
-        if (in_array($lower, ['colspan', 'rowspan', 'start'], true)) {
+        if ($lower === 'poster') {
+            $trimmed = trim($value);
+            if (!preg_match('#^(?:\./|/)?uploads/(?:editor|tickets|change_requests)/[A-Za-z0-9._-]+\.(?:jpe?g|png|gif|webp)$#i', $trimmed)) {
+                $el->removeAttribute($name);
+            }
+            continue;
+        }
+
+        if (in_array($lower, ['colspan', 'rowspan', 'start', 'width', 'height'], true)) {
             $trimmed = trim($value);
             if (!preg_match('/^\d{1,4}$/', $trimmed) || (int)$trimmed < 1) {
                 $el->removeAttribute($name);
@@ -375,7 +393,7 @@ function sanitizeRichTextAttributes(DOMElement $el, $tag, array $allowed)
 // tetapi atribut berisiko tetap dibuang.
 function sanitizeRichTextFallback($html)
 {
-    $allowed = '<p><br><strong><b><em><i><u><s><del><ul><ol><li><a><blockquote><code><pre><h1><h2><h3><h4><h5><h6><hr><span><div><figure><figcaption><img><table><colgroup><col><thead><tbody><tr><th><td>';
+    $allowed = '<p><br><strong><b><em><i><u><s><del><ul><ol><li><a><blockquote><code><pre><h1><h2><h3><h4><h5><h6><hr><span><div><figure><figcaption><img><video><table><colgroup><col><thead><tbody><tr><th><td>';
     $html = strip_tags($html, $allowed);
     $html = preg_replace_callback('/<[a-z][^>]*>/i', function ($m) {
         $tag = $m[0];
@@ -424,6 +442,37 @@ function sanitizeRichTextFallback($html)
         foreach (['alt', 'title'] as $name) {
             $val = $attr($name);
             if ($val !== null && $val !== '') $out .= ' ' . $name . '="' . e($val) . '"';
+        }
+        foreach (['width', 'height'] as $name) {
+            $val = $attr($name);
+            if ($val !== null && preg_match('/^\d{1,5}$/', $val)) $out .= ' ' . $name . '="' . $val . '"';
+        }
+        return $out . '>';
+    }, $html);
+    // Video hanya boleh MP4 dari folder upload lokal; atribut lain dibuang.
+    // Pasangan tag ikut dicocokkan agar </video> yatim juga hilang saat src ditolak.
+    $html = preg_replace_callback('#<video\b[^>]*>(?:.*?</video\s*>)?#is', function ($m) {
+        $tag = $m[0];
+        $attr = function ($name) use ($tag) {
+            if (preg_match('/\b' . preg_quote($name, '/') . '\s*=\s*("|\')(.*?)\1/is', $tag, $mm)) {
+                return html_entity_decode($mm[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            }
+            if (preg_match('/\b' . preg_quote($name, '/') . '\s*=\s*([^\s>"\']+)/i', $tag, $mm)) {
+                return $mm[1];
+            }
+            return null;
+        };
+        $src = $attr('src');
+        if ($src === null || !editor_is_local_video_src($src)) {
+            return '';
+        }
+        $out = '<video src="' . e($src) . '" controls';
+        foreach (['muted', 'loop', 'playsinline'] as $name) {
+            if ($attr($name) !== null) $out .= ' ' . $name;
+        }
+        $poster = $attr('poster');
+        if ($poster !== null && preg_match('#^(?:\./|/)?uploads/(?:editor|tickets|change_requests)/[A-Za-z0-9._-]+\.(?:jpe?g|png|gif|webp)$#i', $poster)) {
+            $out .= ' poster="' . e($poster) . '"';
         }
         foreach (['width', 'height'] as $name) {
             $val = $attr($name);

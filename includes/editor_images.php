@@ -7,6 +7,7 @@ if (!defined('HELPDESK_EDITOR_IMAGE_MAX_BYTES')) define('HELPDESK_EDITOR_IMAGE_M
 if (!defined('HELPDESK_EDITOR_IMAGE_MAX_COUNT')) define('HELPDESK_EDITOR_IMAGE_MAX_COUNT', 10);
 if (!defined('HELPDESK_EDITOR_IMAGE_TIMEOUT')) define('HELPDESK_EDITOR_IMAGE_TIMEOUT', 5);
 if (!defined('HELPDESK_EDITOR_IMAGE_MAX_REDIRECTS')) define('HELPDESK_EDITOR_IMAGE_MAX_REDIRECTS', 2);
+if (!defined('HELPDESK_EDITOR_VIDEO_MAX_BYTES')) define('HELPDESK_EDITOR_VIDEO_MAX_BYTES', 50 * 1024 * 1024);
 
 // Tentukan ekstensi dari isi file (bukan nama/Content-Type).
 function editor_image_ext_from_bytes($bytes)
@@ -62,6 +63,87 @@ function editor_is_local_image_src($src)
         '#^(?:\./|/)?uploads/(?:editor|tickets|change_requests)/[A-Za-z0-9._-]+\.(?:jpe?g|png|gif|webp)$#i',
         (string)$src
     );
+}
+
+// Video dari editor hanya boleh file MP4 di folder khusus video.
+function editor_is_local_video_src($src)
+{
+    return (bool)preg_match(
+        '#^(?:\./|/)?uploads/editor/videos/[A-Za-z0-9_-]+\.mp4$#i',
+        (string)$src
+    );
+}
+
+// Validasi file video MP4 dari isi file (bukan nama/Content-Type).
+function editor_video_is_mp4($path)
+{
+    if (!is_string($path) || $path === '' || !is_file($path)) return false;
+
+    $fp = @fopen($path, 'rb');
+    if (!$fp) return false;
+    $head = fread($fp, 12);
+    fclose($fp);
+
+    // Kotak 'ftyp' harus berada tepat setelah 4 byte ukuran box.
+    if (!is_string($head) || strlen($head) < 12 || substr($head, 4, 4) !== 'ftyp') {
+        return false;
+    }
+
+    // Finfo memperkuat validasi bila ekstensi tersedia.
+    if (function_exists('finfo_open')) {
+        $fi = @finfo_open(FILEINFO_MIME_TYPE);
+        if ($fi) {
+            $mime = @finfo_file($fi, $path);
+            @finfo_close($fi);
+            if (is_string($mime) && $mime !== '') {
+                $mime = strtolower(trim($mime));
+                if (!in_array($mime, ['video/mp4', 'application/mp4', 'video/x-m4v'], true)) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+// Simpan file video upload ke uploads/editor/videos/. Return path relatif atau null.
+// Memakai move_uploaded_file agar file besar tidak dibaca ke memori.
+function editor_store_video_upload($tmpPath, &$error = null)
+{
+    $error = null;
+    if (!is_string($tmpPath) || $tmpPath === '' || !is_uploaded_file($tmpPath)) {
+        $error = 'File video tidak valid.';
+        return null;
+    }
+    $size = @filesize($tmpPath);
+    if ($size === false || $size <= 0) {
+        $error = 'File video kosong.';
+        return null;
+    }
+    if ($size > HELPDESK_EDITOR_VIDEO_MAX_BYTES) {
+        $error = 'Ukuran video maksimal 50MB.';
+        return null;
+    }
+    if (!editor_video_is_mp4($tmpPath)) {
+        $error = 'File bukan video MP4 yang valid.';
+        return null;
+    }
+
+    $dir = __DIR__ . '/../uploads/editor/videos';
+    if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+        $error = 'Folder video tidak bisa dibuat.';
+        return null;
+    }
+
+    $name = date('Ym') . '_' . bin2hex(random_bytes(8)) . '.mp4';
+    $dest = $dir . '/' . $name;
+    if (!@move_uploaded_file($tmpPath, $dest)) {
+        $error = 'Gagal menyimpan video.';
+        return null;
+    }
+    @chmod($dest, 0644);
+    return 'uploads/editor/videos/' . $name;
 }
 
 // Ambil nilai atribut dari tag <img ...> (mendukung kutip ganda, tunggal, tanpa kutip).

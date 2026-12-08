@@ -164,10 +164,12 @@
 .rich-content th, .rich-content td { overflow-wrap: anywhere; }
 .rich-content figure { margin: 0 0 12px; max-width: 100%; }
 .rich-content img { max-width: 100%; height: auto; }
+.rich-content video { max-width: 100%; height: auto; border-radius: 8px; background: #000; }
 .rich-content del { color: #64748b; }
 
 /* ===== Toast UI Editor: selaraskan dengan Bootstrap form ===== */
 .helpdesk-md-editor { width: 100%; }
+.helpdesk-md-editor.is-dragover { outline: 2px dashed var(--bs-primary, #0d6efd); outline-offset: 3px; border-radius: .5rem; }
 .helpdesk-md-editor .toastui-editor-defaultUI { border-color: var(--bs-border-color); border-radius: .5rem; }
 .helpdesk-md-editor .toastui-editor-defaultUI-toolbar { background: var(--bs-tertiary-bg); border-radius: .5rem .5rem 0 0; }
 .helpdesk-md-editor .toastui-editor-main,
@@ -179,7 +181,10 @@
 .helpdesk-md-editor .toastui-editor-contents h2,
 .helpdesk-md-editor .toastui-editor-contents h3,
 .helpdesk-md-editor .toastui-editor-contents h4 { color: #0f172a; }
-.helpdesk-md-editor .toastui-editor-contents img { max-width: 100%; }
+.helpdesk-md-editor .toastui-editor-contents img,
+.helpdesk-md-editor .toastui-editor-md-preview img,
+.helpdesk-md-editor .toastui-editor-contents video,
+.helpdesk-md-editor .toastui-editor-md-preview video { max-width: 100%; height: auto; }
 
 /* ===== Dropzone lampiran ===== */
 .dropzone {

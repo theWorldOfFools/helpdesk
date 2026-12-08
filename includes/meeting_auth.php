@@ -375,9 +375,9 @@ if (!function_exists('meetingNoteAuthorBadge')) {
 }
 
 if (!function_exists('meetingStripImages')) {
-    /** Peserta publik tidak boleh menyisipkan gambar, termasuk via HTML mentah. */
+    /** Peserta publik tidak boleh menyisipkan gambar/video, termasuk via HTML mentah. */
     function meetingStripImages($html)
     {
-        return trim((string)preg_replace('#<img\b[^>]*>#i', '', (string)$html));
+        return trim((string)preg_replace('#<(?:img|video|audio|source)\b[^>]*>#i', '', (string)$html));
     }
 }

@@ -5,6 +5,10 @@ uploads/change_requests/*
 !uploads/change_requests/.htaccess
 uploads/editor/*
 !uploads/editor/.htaccess
+# Folder video tetap ada di repo (beserta proteksi .htaccess), isinya diabaikan.
+!uploads/editor/videos/
+uploads/editor/videos/*
+!uploads/editor/videos/.htaccess
 uploads/drive/*
 !uploads/drive/.htaccess
 *.log
