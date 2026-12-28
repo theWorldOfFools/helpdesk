@@ -8,7 +8,7 @@ $token = trim($_GET['token'] ?? '');
 $art = null;
 if ($token !== '' && preg_match('/^[a-f0-9]{32}$/', $token) === 1) {
     $conn = getDBConnection();
-    $r = pg_query_params($conn, "SELECT k.id, k.judul, k.kategori, k.isi, k.updated_at, u.name AS author FROM kb_articles k LEFT JOIN users u ON u.id = k.created_by WHERE k.share_token = $1", [$token]);
+    $r = pg_query_params($conn, "SELECT k.id, k.judul, k.kategori, k.isi, k.updated_at, u.name AS author FROM kb_articles k LEFT JOIN users u ON u.id = k.created_by WHERE k.share_token = $1 AND COALESCE(k.visibility, 'all') = 'all'", [$token]);
     if ($r && pg_num_rows($r) > 0) $art = pg_fetch_assoc($r);
     if ($r) pg_free_result($r);
     pg_close($conn);

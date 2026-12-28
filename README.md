@@ -28,6 +28,8 @@ Sistem tiket online untuk mencatat dan memantau operasional divisi IT dengan sis
 | Edit/Hapus CR | ✅ | ❌ | ❌ |
 | Tindak Lanjut CR | ✅ | ✅ | 💬 (Komentar own only) |
 | Transfer Tiket ↔ CR | ✅ | ✅ | ❌ |
+| Kelola Basis Solusi | ✅ | ✅ | ❌ |
+| Basis Solusi: Artikel Tim Divisi | ✅ (semua) | ✅ (sesuai divisi) | ✅ (sesuai divisi) |
 | Dashboard Penuh | ✅ | ✅ | ✅ (Own only) |
 | Kelola User | ✅ | ❌ | ❌ |
 | Drive: Buat Folder/File | ✅ | ✅ | ✅ (Private/divisi own) |
@@ -130,10 +132,11 @@ psql -U postgres -d helpdesk_db -f migrations/023_meetings.sql
 psql -U postgres -d helpdesk_db -f migrations/024_announcements.sql
 psql -U postgres -d helpdesk_db -f migrations/025_user_division_override.sql
 psql -U postgres -d helpdesk_db -f migrations/026_ticket_cr_transfers.sql
+psql -U postgres -d helpdesk_db -f migrations/027_kb_visibility.sql
 ```
 
-> Catatan: migrasi wajib dijalankan berurutan 001→026 dari schema kosong.
-> `011`, `012`, `013`, `014`, `015`, `016`, `017`, `018`, `019`, `020`, `021`, `022`, `023`, `024`, `025`, `026` idempoten (`IF NOT EXISTS`) sehingga aman
+> Catatan: migrasi wajib dijalankan berurutan 001→027 dari schema kosong.
+> `011`, `012`, `013`, `014`, `015`, `016`, `017`, `018`, `019`, `020`, `021`, `022`, `023`, `024`, `025`, `026`, `027` idempoten (`IF NOT EXISTS`) sehingga aman
 > dijalankan ulang di database lama. Setelah migrasi, buka form di
 > `create_cr.php` (login dulu) dan pastikan folder
 > `uploads/change_requests/` writable.
@@ -256,9 +259,11 @@ helpdesk/
 │   ├── 023_meetings.sql         # meetings + meeting_attendees + meeting_notes (IDEMPOTEN)
 │   ├── 024_announcements.sql    # pengumuman global + dismissal 24 jam (IDEMPOTEN)
 │   ├── 025_user_division_override.sql # divisi helpdesk akun SIMRS bisa diubah via Profil (IDEMPOTEN)
-│   └── 026_ticket_cr_transfers.sql # tautan transfer tiket <-> CR + unique index (IDEMPOTEN)
+│   ├── 026_ticket_cr_transfers.sql # tautan transfer tiket <-> CR + unique index (IDEMPOTEN)
+│   └── 027_kb_visibility.sql     # visibilitas artikel Basis Solusi: semua user / tim divisi (IDEMPOTEN)
 ├── includes/
 │   ├── auth.php            # Auth middleware & permission functions
+│   ├── kb_auth.php         # Helper visibilitas artikel Basis Solusi
 │   ├── drive_auth.php      # Helper Drive: canView/canEdit warisan + kuota + multi-upload
 │   ├── simrs_auth.php      # Helper SIMRS: koneksi read-only, verify HMAC+bcrypt, profil pegawai
 │   ├── cr_auth.php         # Helper CR: generateCrNumber/canViewCr/canActOnCr/upload
@@ -314,9 +319,9 @@ Helpdesk bisa memverifikasi user langsung ke database SIMRS (PostgreSQL, read-on
 - SLA respons ≤ 60 menit kerja (numerator/denominator, target 100%) + widget peringatan teknisi
 - Menu Laporan eksekutif: KPI, analisa otomatis, tren, SLA respons/resolusi, breach list, kelola hari libur, export CSV/XLSX/PDF
 - Modul akun: profil + ganti password, remember-me fungsional, wajib ganti password default, reset oleh admin, log aktivitas
-- Knowledge base: artikel solusi + template jawaban sekali klik di modal tindak lanjut
+- Basis Solusi: artikel solusi dengan rich-text editor (gambar/video) + visibilitas **Semua User** (default) atau **Tim Divisi** (hanya divisi tujuan + admin), template jawaban sekali klik di modal tindak lanjut (migrasi `027_kb_visibility.sql`)
 - Komentar & catatan tindak lanjut tiket/CR/todo mendukung markdown + gambar (tempel atau unggah lewat toolbar; gambar tersimpan di `uploads/editor/`)
-- Basis Solusi — Bagikan publik: admin/teknisi bisa membuat link token per artikel (`kb_share.php?token=…`) yang bisa dibaca tanpa login (hanya-lihat, `noindex`, permanen sampai dicabut; migrasi `022_kb_shares.sql`)
+- Basis Solusi — Bagikan publik: admin/teknisi bisa membuat link token per artikel **Semua User** (`kb_share.php?token=…`) yang bisa dibaca tanpa login (hanya-lihat, `noindex`, permanen sampai dicabut; migrasi `022_kb_shares.sql`)
 - Target SLA & respons jadi setting DB (diubah admin via menu Laporan, tanpa coding)
 - Notifikasi in-app: bell + halaman, terpicu saat tiket dibuat/diubah
 - PWA dasar: manifest + ikon + service worker (cache aset statis)
@@ -363,6 +368,21 @@ Migrasi:
 
 ```bash
 psql -U postgres -d helpdesk_db -f migrations/024_announcements.sql
+```
+
+### Basis Solusi — Visibilitas Artikel
+
+**Akses kelola:** admin dan teknisi. Pada form **Kelola Basis Solusi**, pilih **Akses Artikel**:
+
+- **Semua User** (default): tampil untuk semua user yang login.
+- **Tim Divisi**: pilih **Divisi Tujuan**; artikel hanya tampil untuk user dengan divisi tersebut (admin tetap melihat semua).
+
+Daftar, kategori, pencarian, dan detail di `kb.php` otomatis memfilter artikel sesuai akses user. Artikel **Tim Divisi** tidak dapat dibagikan lewat link publik; mengubah artikel menjadi Tim Divisi otomatis mencabut link bagikan yang masih aktif.
+
+Migrasi:
+
+```bash
+psql -U postgres -d helpdesk_db -f migrations/027_kb_visibility.sql
 ```
 
 ### Transfer Tiket ↔ Change Request

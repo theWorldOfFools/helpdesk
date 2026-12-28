@@ -1,6 +1,7 @@
 <?php
 // Basis Solusi — baca untuk semua role login.
 require_once 'config.php';
+require_once 'includes/kb_auth.php';
 requireLogin();
 
 $user = getCurrentUser();
@@ -13,20 +14,24 @@ require_once 'includes/header.php';
 $conn = getDBConnection();
 $search = trim($_GET['search'] ?? '');
 $cats = [];
-$cr = pg_query($conn, "SELECT DISTINCT kategori FROM kb_articles ORDER BY kategori");
-while ($row = pg_fetch_assoc($cr)) $cats[] = $row['kategori'];
-pg_free_result($cr);
+$catParams = [];
+$catVisSql = kbVisibilityFilterSql($user, $catParams);
+$cr = pg_query_params($conn, "SELECT DISTINCT kategori FROM kb_articles WHERE $catVisSql ORDER BY kategori", $catParams);
+if ($cr) {
+    while ($row = pg_fetch_assoc($cr)) $cats[] = $row['kategori'];
+    pg_free_result($cr);
+}
 $fCat = trim($_GET['kategori'] ?? '');
 
-$conds = ['1=1'];
 $params = [];
+$conds = [kbVisibilityFilterSql($user, $params, 'k')];
 if ($search !== '') {
     $params[] = '%' . $search . '%';
-    $conds[] = '(judul ILIKE $' . count($params) . ' OR isi ILIKE $' . count($params) . ')';
+    $conds[] = '(k.judul ILIKE $' . count($params) . ' OR k.isi ILIKE $' . count($params) . ')';
 }
 if ($fCat !== '') {
     $params[] = $fCat;
-    $conds[] = 'kategori = $' . count($params);
+    $conds[] = 'k.kategori = $' . count($params);
 }
 $where = implode(' AND ', $conds);
 $r = pg_query_params($conn, "SELECT k.*, u.name AS author FROM kb_articles k LEFT JOIN users u ON u.id = k.created_by WHERE $where ORDER BY k.updated_at DESC", $params);
@@ -36,13 +41,18 @@ if ($r) {
     pg_free_result($r);
 }
 $view = null;
+$kbDenied = false;
 if (!empty($_GET['id'])) {
     $vr = pg_query_params($conn, "SELECT k.*, u.name AS author FROM kb_articles k LEFT JOIN users u ON u.id = k.created_by WHERE k.id = $1", [(int)$_GET['id']]);
-    if ($vr && pg_num_rows($vr) > 0) $view = pg_fetch_assoc($vr);
+    if ($vr && pg_num_rows($vr) > 0) {
+        $candidate = pg_fetch_assoc($vr);
+        if (canViewKbArticle($candidate, $user)) $view = $candidate;
+        else $kbDenied = true;
+    }
     if ($vr) pg_free_result($vr);
 }
 $shareUrl = '';
-if ($view && !empty($view['share_token'])) {
+if ($view && ($view['visibility'] ?? 'all') === 'all' && !empty($view['share_token'])) {
     $base = rtrim((string)env('APP_URL', ''), '/');
     if ($base === '') {
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
@@ -64,11 +74,13 @@ if ($view && !empty($view['share_token'])) {
 
 <?php if ($flashOk): ?><div class="alert alert-success py-2"><?php echo e($flashOk); ?></div><?php endif; ?>
 <?php if ($flashErr): ?><div class="alert alert-danger py-2"><?php echo e($flashErr); ?></div><?php endif; ?>
+<?php if ($kbDenied): ?><div class="alert alert-warning py-2">Artikel tidak ditemukan atau Anda tidak memiliki akses ke artikel ini.</div><?php endif; ?>
 
 <?php if ($view): ?>
 <div class="card mb-4"><div class="card-body">
     <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap mb-2">
         <div><span class="badge text-bg-info"><?php echo e($view['kategori']); ?></span>
+        <span class="badge <?php echo kbVisibilityBadgeClass($view['visibility'] ?? 'all'); ?>"><?php echo e(kbVisibilityLabel($view)); ?></span>
         <h3 class="h5 mt-2 mb-1"><?php echo e($view['judul']); ?></h3>
         <small class="text-secondary">Oleh <?php echo e($view['author'] ?? '-'); ?> · <?php echo date('d M Y H:i', strtotime($view['updated_at'])); ?></small></div>
         <a href="kb.php" class="btn btn-sm btn-outline-secondary">← Kembali</a>
@@ -76,6 +88,7 @@ if ($view && !empty($view['share_token'])) {
     <div class="rich-content"><?php echo renderTicketDescription($view['isi']); ?></div>
     <?php if (in_array($user['role'], ['admin', 'teknisi'], true)): ?>
     <hr class="my-3">
+    <?php if (($view['visibility'] ?? 'all') === 'all'): ?>
     <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-2">
         <div class="small text-secondary"><i class="bi bi-share me-1"></i><strong>Bagikan solusi:</strong> link bisa dibaca tanpa login (hanya-lihat).</div>
         <?php if ($shareUrl !== ''): ?>
@@ -99,6 +112,9 @@ if ($view && !empty($view['share_token'])) {
         </form>
         <?php endif; ?>
     </div>
+    <?php else: ?>
+    <div class="small text-secondary"><i class="bi bi-lock me-1"></i><strong>Bagikan solusi:</strong> artikel Tim Divisi tidak dapat dibagikan lewat link publik.</div>
+    <?php endif; ?>
     <?php endif; ?>
 </div></div>
 <?php endif; ?>
@@ -114,7 +130,10 @@ if ($view && !empty($view['share_token'])) {
 <div class="row g-3">
 <?php foreach ($arts as $a): ?>
     <div class="col-md-6 col-xl-4"><div class="card h-100"><div class="card-body d-flex flex-column">
-        <span class="badge text-bg-info align-self-start mb-2"><?php echo e($a['kategori']); ?></span>
+        <div class="d-flex flex-wrap gap-1 align-self-start mb-2">
+            <span class="badge text-bg-info"><?php echo e($a['kategori']); ?></span>
+            <span class="badge <?php echo kbVisibilityBadgeClass($a['visibility'] ?? 'all'); ?>"><?php echo e(kbVisibilityLabel($a)); ?></span>
+        </div>
         <h3 class="h6"><?php echo e($a['judul']); ?></h3>
         <p class="small text-secondary flex-grow-1"><?php echo e(mb_strimwidth(strip_tags($a['isi']), 0, 140, '…')); ?></p>
         <a href="kb.php?id=<?php echo $a['id']; ?>" class="btn btn-sm btn-outline-primary align-self-start">Baca solusi →</a>
@@ -123,7 +142,7 @@ if ($view && !empty($view['share_token'])) {
 <?php if (empty($arts)): ?><div class="col-12"><div class="alert alert-light border text-center text-secondary">Belum ada artikel. <?php if (in_array($user['role'], ['admin', 'teknisi'], true)): ?><a href="kb_manage.php">Tulis yang pertama →</a><?php endif; ?></div></div><?php endif; ?>
 </div>
 
-<?php if ($view && $shareUrl !== '' && in_array($user['role'], ['admin', 'teknisi'], true)): ?>
+<?php if ($view && ($view['visibility'] ?? 'all') === 'all' && $shareUrl !== '' && in_array($user['role'], ['admin', 'teknisi'], true)): ?>
 <script>
 (function () {
     var input = document.getElementById('kbShareUrl');
