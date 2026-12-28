@@ -35,6 +35,10 @@ require_once 'includes/header.php';
 $conn = getDBConnection();
 $message = '';
 $messageType = '';
+$formJudul = '';
+$formKat = '';
+$formIsi = '';
+$preserveArticleForm = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     requireCsrf();
@@ -42,22 +46,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($act === 'art_add' || $act === 'art_edit') {
         $judul = trim($_POST['judul'] ?? '');
         $kat = trim($_POST['kategori'] ?? 'Lainnya');
-        $isi = trim($_POST['isi'] ?? '');
-        if ($judul === '' || $isi === '') {
+        $isiRaw = trim($_POST['isi'] ?? '');
+        $formJudul = $judul;
+        $formKat = $kat;
+        $formIsi = $isiRaw;
+        $preserveArticleForm = true;
+
+        if ($judul === '' || $isiRaw === '') {
             $message = 'Judul dan isi wajib diisi.';
             $messageType = 'danger';
         } else {
-            $isiClean = sanitizeRichText($isi);
-            if ($isiClean === '') $isiClean = e($isi);
-            if ($act === 'art_add') {
+            $isiClean = prepareRichTextForStorage($isiRaw, $imgFailed);
+            $plainRaw = trim(preg_replace('/\s+/u', ' ', str_replace("\xC2\xA0", ' ', html_entity_decode(strip_tags($isiRaw), ENT_QUOTES | ENT_HTML5, 'UTF-8'))));
+            $plain = trim(preg_replace('/\s+/u', ' ', str_replace("\xC2\xA0", ' ', html_entity_decode(strip_tags($isiClean), ENT_QUOTES | ENT_HTML5, 'UTF-8'))));
+
+            if ($plainRaw === '' && $imgFailed > 0) {
+                $message = 'Gambar pada isi artikel gagal diimpor. Silakan unggah ulang gambar.';
+                $messageType = 'danger';
+            } elseif ($plain === '' && !preg_match('/<(?:img|video)\b/i', $isiClean)) {
+                $message = 'Isi artikel tidak valid atau kosong.';
+                $messageType = 'danger';
+            } elseif ($act === 'art_add') {
                 $r = pg_query_params($conn, "INSERT INTO kb_articles (judul, kategori, isi, created_by) VALUES ($1,$2,$3,$4)", [$judul, $kat, $isiClean, $user['id']]);
                 $message = $r ? 'Artikel ditambahkan.' : 'Gagal: ' . pg_last_error($conn);
                 $messageType = $r ? 'success' : 'danger';
+                if ($r && $imgFailed > 0) $message .= ' ' . $imgFailed . ' gambar gagal diimpor dari sumbernya.';
+                if ($r) $preserveArticleForm = false;
             } else {
                 $id = (int)($_POST['id'] ?? 0);
                 $r = pg_query_params($conn, "UPDATE kb_articles SET judul=$1, kategori=$2, isi=$3, updated_at=NOW() WHERE id=$4", [$judul, $kat, $isiClean, $id]);
                 $message = $r ? 'Artikel diperbarui.' : 'Gagal: ' . pg_last_error($conn);
                 $messageType = $r ? 'success' : 'danger';
+                if ($r && $imgFailed > 0) $message .= ' ' . $imgFailed . ' gambar gagal diimpor dari sumbernya.';
+                if ($r) $preserveArticleForm = false;
             }
         }
     } elseif ($act === 'art_del') {
@@ -96,6 +117,11 @@ if (!empty($_GET['edit'])) {
     if ($er && pg_num_rows($er) > 0) $edit = pg_fetch_assoc($er);
     if ($er) pg_free_result($er);
 }
+if (!$preserveArticleForm) {
+    $formJudul = $edit['judul'] ?? '';
+    $formKat = $edit['kategori'] ?? '';
+    $formIsi = $edit['isi'] ?? '';
+}
 ?>
 
 <h1 class="h4 mb-3">Kelola Basis Solusi</h1>
@@ -108,10 +134,12 @@ if (!empty($_GET['edit'])) {
         <input type="hidden" name="act" value="<?php echo $edit ? 'art_edit' : 'art_add'; ?>">
         <?php if ($edit): ?><input type="hidden" name="id" value="<?php echo $edit['id']; ?>"><?php endif; ?>
         <div class="row g-2">
-            <div class="col-lg-8"><input type="text" name="judul" class="form-control" required maxlength="255" placeholder="Judul solusi" value="<?php echo e($edit['judul'] ?? ''); ?>"></div>
-            <div class="col-lg-4"><input type="text" name="kategori" class="form-control" required maxlength="100" placeholder="Kategori" value="<?php echo e($edit['kategori'] ?? ''); ?>"></div>
+            <div class="col-lg-8"><input type="text" name="judul" class="form-control" required maxlength="255" placeholder="Judul solusi" value="<?php echo e($formJudul); ?>"></div>
+            <div class="col-lg-4"><input type="text" name="kategori" class="form-control" required maxlength="100" placeholder="Kategori" value="<?php echo e($formKat); ?>"></div>
         </div>
-        <textarea name="isi" class="form-control mt-2" rows="5" required placeholder="Langkah solusi… (mendukung format HTML sederhana)"><?php echo e($edit ? strip_tags($edit['isi']) : ''); ?></textarea>
+        <label for="isi" class="form-label mt-3">Isi Artikel <span class="text-danger">*</span></label>
+        <textarea id="isi" name="isi" class="form-control" rows="8" placeholder="Langkah solusi…"><?php echo e($formIsi); ?></textarea>
+        <div class="form-text">Mendukung format bold, list, link, gambar, dan video MP4. Artikel tampil di Basis Solusi dan link bagikan publik.</div>
         <div class="mt-2 d-flex gap-2">
             <button class="btn btn-primary btn-sm" type="submit"><?php echo $edit ? 'Simpan' : 'Tambah'; ?></button>
             <?php if ($edit): ?><a href="kb_manage.php" class="btn btn-sm btn-secondary">Batal</a><?php endif; ?>
@@ -149,4 +177,16 @@ if (!empty($_GET['edit'])) {
 </div></div>
 
 <?php pg_close($conn); ?>
+
+<script src="assets/vendor/toastui/toastui-editor-all.min.js"></script>
+<script src="assets/js/helpdesk-markdown-editor.js"></script>
+<script>
+(function () {
+    var isi = document.getElementById('isi');
+    if (window.createHelpdeskEditor && isi) {
+        window.createHelpdeskEditor(isi).catch(function () { /* fallback ke textarea biasa */ });
+    }
+})();
+</script>
+
 <?php require_once 'includes/footer.php'; ?>
