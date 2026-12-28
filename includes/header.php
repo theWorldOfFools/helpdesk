@@ -30,7 +30,7 @@ $roleBadge = ['admin' => 'text-bg-danger', 'teknisi' => 'text-bg-primary', 'pela
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <?php
-    $richEditorPages = ['create_ticket.php', 'edit_ticket.php', 'create_cr.php', 'edit_cr.php', 'create_task.php', 'edit_task.php', 'create_meeting.php', 'edit_meeting.php', 'view_meeting.php', 'announcements.php', 'view_ticket.php', 'view_cr.php', 'view_task.php'];
+    $richEditorPages = ['create_ticket.php', 'edit_ticket.php', 'create_cr.php', 'edit_cr.php', 'transfer_ticket.php', 'transfer_cr.php', 'create_task.php', 'edit_task.php', 'create_meeting.php', 'edit_meeting.php', 'view_meeting.php', 'announcements.php', 'view_ticket.php', 'view_cr.php', 'view_task.php'];
     if (!empty($currentUser) && in_array($activePage, $richEditorPages, true)):
     ?>
     <link rel="stylesheet" href="assets/vendor/toastui/toastui-editor.min.css">
@@ -107,6 +107,9 @@ $roleBadge = ['admin' => 'text-bg-danger', 'teknisi' => 'text-bg-primary', 'pela
                     <a href="create_cr.php" class="nav-link side-link<?php echo side_link_active('create_cr.php', $activePage); ?>">
                         <i class="bi bi-plus-square"></i> Buat CR
                     </a>
+                    <a href="transfers.php" class="nav-link side-link<?php echo side_link_active(['transfers.php','transfer_ticket.php','transfer_cr.php'], $activePage); ?>">
+                        <i class="bi bi-arrow-left-right"></i> Transfer Tiket ↔ CR
+                    </a>
                     <p class="side-label">Dev Internal</p>
                     <a href="tasks.php" class="nav-link side-link<?php echo side_link_active(['tasks.php','view_task.php','edit_task.php'], $activePage); ?>">
                         <i class="bi bi-kanban"></i> Board Todo
@@ -166,6 +169,9 @@ $roleBadge = ['admin' => 'text-bg-danger', 'teknisi' => 'text-bg-primary', 'pela
                     </a>
                     <a href="create_cr.php" class="nav-link side-link<?php echo side_link_active('create_cr.php', $activePage); ?>">
                         <i class="bi bi-plus-square"></i> Buat CR
+                    </a>
+                    <a href="transfers.php" class="nav-link side-link<?php echo side_link_active(['transfers.php','transfer_ticket.php','transfer_cr.php'], $activePage); ?>">
+                        <i class="bi bi-arrow-left-right"></i> Transfer Tiket ↔ CR
                     </a>
                     <p class="side-label">Dev Internal</p>
                     <a href="tasks.php" class="nav-link side-link<?php echo side_link_active(['tasks.php','view_task.php','edit_task.php'], $activePage); ?>">

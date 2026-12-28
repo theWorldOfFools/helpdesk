@@ -1,6 +1,7 @@
 <?php
 require_once 'config.php';
 require_once 'includes/cr_auth.php';
+require_once 'includes/transfer.php';
 requireLogin();
 
 $user = getCurrentUser();
@@ -44,6 +45,11 @@ $flashOk = $_SESSION['flash_ok'] ?? null;
 $flashErr = $_SESSION['flash_error'] ?? flash_error();
 unset($_SESSION['flash_ok'], $_SESSION['flash_error']);
 
+// Tautan transfer dua arah (CR <-> tiket)
+$transferTarget = getTransferTargetForCr($conn, $id);
+$transferSource = !empty($cr['source_ticket_id']) ? getTransferSourceTicket($conn, $cr['source_ticket_id']) : null;
+$canTransfer = canTransferCr($cr, $user) && !$transferTarget;
+
 // Rincian item
 $items = [];
 $ir = pg_query_params($conn, "SELECT * FROM change_request_items WHERE cr_id = $1 ORDER BY id ASC", [$id]);
@@ -74,7 +80,7 @@ if ($cr2) {
 // PIC multi-person (tabel change_request_pics; assigned_to tetap disinkron sbg kompatibel)
 $pics = getCrPics($conn, $id);
 $picIds = array_map(fn($p) => (int)$p['id'], $pics);
-$canManagePic = canManageCrPic($cr, $user);
+$canManagePic = canManageCrPic($cr, $user) && !$transferTarget;
 $picCandidates = [];
 if ($canManagePic) {
     foreach (getCrPicCandidates($conn) as $c) {
@@ -87,7 +93,7 @@ $st = $cr['status'];
 $canAct = canActOnCr($cr, $user);
 $isStaff = in_array($role, ['admin', 'teknisi'], true);
 $actions = [];
-if ($canAct && $isStaff) {
+if ($canAct && $isStaff && !$transferTarget) {
     if ($st === 'open') {
         $actions[] = ['k' => 'take', 'label' => '▶ Ambil & Kerjakan', 'btn' => 'btn-primary', 'to' => 'in_progress', 'desc' => 'Assign ke saya + status jadi in_progress.'];
         $actions[] = ['k' => 'resolve_direct', 'label' => '✓ Selesaikan Langsung', 'btn' => 'btn-success', 'to' => 'resolved', 'desc' => 'Langsung resolved tanpa via in_progress.'];
@@ -113,6 +119,21 @@ function crJenisBadge($jenis) {
 
 <?php if ($flashOk): ?><div class="alert alert-success"><?php echo e($flashOk); ?></div><?php endif; ?>
 <?php if ($flashErr): ?><div class="alert alert-danger"><?php echo e($flashErr); ?></div><?php endif; ?>
+
+<?php if ($transferSource): ?>
+<div class="alert alert-info d-flex flex-wrap align-items-center gap-2">
+    <i class="bi bi-link-45deg"></i>
+    <span>CR ini dibuat dari transfer tiket <strong><?php echo e($transferSource['ticket_number']); ?></strong>.</span>
+    <a href="view_ticket.php?id=<?php echo (int)$transferSource['id']; ?>" class="alert-link ms-auto">Lihat tiket asal →</a>
+</div>
+<?php endif; ?>
+<?php if ($transferTarget): ?>
+<div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
+    <i class="bi bi-arrow-left-right"></i>
+    <span>CR ini telah ditransfer ke tiket <strong><?php echo e($transferTarget['ticket_number']); ?></strong> dan ditutup. Hanya komentar yang diizinkan.</span>
+    <a href="view_ticket.php?id=<?php echo (int)$transferTarget['id']; ?>" class="alert-link ms-auto">Lihat tiket hasil transfer →</a>
+</div>
+<?php endif; ?>
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-start gap-3 mb-4">
     <div>
@@ -275,6 +296,9 @@ function crJenisBadge($jenis) {
         <?php endif; ?>
 
         <div class="d-flex gap-2 flex-wrap">
+            <?php if ($canTransfer): ?>
+                <a href="transfer_cr.php?id=<?php echo (int)$cr['id']; ?>" class="btn btn-outline-danger btn-sm"><i class="bi bi-arrow-left-right"></i> Transfer ke Tiket</a>
+            <?php endif; ?>
             <?php if (canEditCr($cr, $user)): ?>
                 <a href="edit_cr.php?id=<?php echo $cr['id']; ?>" class="btn btn-warning btn-sm">Edit (Admin)</a>
             <?php endif; ?>

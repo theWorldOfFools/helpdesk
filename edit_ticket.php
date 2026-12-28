@@ -1,5 +1,6 @@
 <?php
 require_once 'config.php';
+require_once 'includes/transfer.php';
 requireLogin();
 
 $user = getCurrentUser();
@@ -37,6 +38,9 @@ if (!canEditTicket($ticket, $user)) {
     exit;
 }
 
+// Tiket yang sudah ditransfer bersifat arsip: status tidak boleh diubah lewat Edit.
+$editTransferTarget = getTransferTargetForTicket($conn, $id);
+
 $canPickUser = ($user['role'] === 'admin');
 $userOptions = [];
 if ($canPickUser) {
@@ -56,6 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $priority = trim($_POST['priority'] ?? '');
     $division = trim($_POST['division'] ?? '');
     $status = trim($_POST['status'] ?? '');
+    if ($editTransferTarget) $status = 'closed';
     $reportFor = (int)($ticket['user_id'] ?? 0);
 
     if ($canPickUser && isset($_POST['report_for'])) {
@@ -221,11 +226,14 @@ $statuses = ['open', 'in_progress', 'resolved', 'closed'];
                 </div>
                 <div class="mb-0">
                     <label for="status" class="form-label">Status</label>
-                    <select id="status" name="status" class="form-select" required>
+                    <select id="status" name="status" class="form-select" required <?php echo $editTransferTarget ? 'disabled' : ''; ?>>
                         <?php foreach ($statuses as $st): ?>
                             <option value="<?php echo $st; ?>" <?php echo $ticket['status'] === $st ? 'selected' : ''; ?>><?php echo $st; ?></option>
                         <?php endforeach; ?>
                     </select>
+                    <?php if ($editTransferTarget): ?>
+                        <div class="form-text text-danger">Status dikunci (closed) karena tiket sudah ditransfer ke <?php echo e($editTransferTarget['cr_number']); ?>.</div>
+                    <?php endif; ?>
                 </div>
             </div></div>
             <div class="d-flex gap-2">

@@ -27,6 +27,7 @@ Sistem tiket online untuk mencatat dan memantau operasional divisi IT dengan sis
 | Lihat Semua CR | ✅ | ✅ | ❌ (Own only) |
 | Edit/Hapus CR | ✅ | ❌ | ❌ |
 | Tindak Lanjut CR | ✅ | ✅ | 💬 (Komentar own only) |
+| Transfer Tiket ↔ CR | ✅ | ✅ | ❌ |
 | Dashboard Penuh | ✅ | ✅ | ✅ (Own only) |
 | Kelola User | ✅ | ❌ | ❌ |
 | Drive: Buat Folder/File | ✅ | ✅ | ✅ (Private/divisi own) |
@@ -128,10 +129,11 @@ psql -U postgres -d helpdesk_db -f migrations/022_kb_shares.sql
 psql -U postgres -d helpdesk_db -f migrations/023_meetings.sql
 psql -U postgres -d helpdesk_db -f migrations/024_announcements.sql
 psql -U postgres -d helpdesk_db -f migrations/025_user_division_override.sql
+psql -U postgres -d helpdesk_db -f migrations/026_ticket_cr_transfers.sql
 ```
 
-> Catatan: migrasi wajib dijalankan berurutan 001→025 dari schema kosong.
-> `011`, `012`, `013`, `014`, `016`, `017`, `018`, `019`, `020`, `021`, `022`, `023`, `024` idempoten (`IF NOT EXISTS`) sehingga aman
+> Catatan: migrasi wajib dijalankan berurutan 001→026 dari schema kosong.
+> `011`, `012`, `013`, `014`, `015`, `016`, `017`, `018`, `019`, `020`, `021`, `022`, `023`, `024`, `025`, `026` idempoten (`IF NOT EXISTS`) sehingga aman
 > dijalankan ulang di database lama. Setelah migrasi, buka form di
 > `create_cr.php` (login dulu) dan pastikan folder
 > `uploads/change_requests/` writable.
@@ -187,6 +189,9 @@ helpdesk/
 ├── delete_cr.php           # Hapus CR via POST+CSRF (admin only)
 ├── cr_action.php           # Backend tindak lanjut CR (fleksibel + wajib catatan)
 ├── view_ticket.php         # Detail + Tindak Lanjut (tombol aksi) + diskusi/riwayat
+├── transfers.php           # Pusat transfer tiket <-> CR (daftar record yang bisa ditransfer)
+├── transfer_ticket.php     # Transfer tiket -> CR (form prefilled, tutup tiket asal)
+├── transfer_cr.php         # Transfer CR -> tiket (form prefilled, tutup CR asal)
 ├── edit_ticket.php         # Edit data (admin only)
 ├── delete_ticket.php       # Hapus tiket via POST+CSRF (admin only)
 ├── ticket_action.php       # Backend tindak lanjut (fleksibel + wajib catatan)
@@ -250,12 +255,14 @@ helpdesk/
 │   ├── 022_kb_shares.sql        # share artikel KB publik via token
 │   ├── 023_meetings.sql         # meetings + meeting_attendees + meeting_notes (IDEMPOTEN)
 │   ├── 024_announcements.sql    # pengumuman global + dismissal 24 jam (IDEMPOTEN)
-│   └── 025_user_division_override.sql # divisi helpdesk akun SIMRS bisa diubah via Profil (IDEMPOTEN)
+│   ├── 025_user_division_override.sql # divisi helpdesk akun SIMRS bisa diubah via Profil (IDEMPOTEN)
+│   └── 026_ticket_cr_transfers.sql # tautan transfer tiket <-> CR + unique index (IDEMPOTEN)
 ├── includes/
 │   ├── auth.php            # Auth middleware & permission functions
 │   ├── drive_auth.php      # Helper Drive: canView/canEdit warisan + kuota + multi-upload
 │   ├── simrs_auth.php      # Helper SIMRS: koneksi read-only, verify HMAC+bcrypt, profil pegawai
 │   ├── cr_auth.php         # Helper CR: generateCrNumber/canViewCr/canActOnCr/upload
+│   ├── transfer.php        # Helper transfer tiket <-> CR: permission, tautan, salin lampiran, tutup asal
 │   ├── meeting_auth.php    # Helper rapat: token/URL, status, hak host/admin, query peserta & notulensi
 │   ├── announcement.php    # Helper pengumuman: query aktif per user + render isi
 │   ├── csrf.php            # CSRF token/verify
@@ -316,6 +323,7 @@ Helpdesk bisa memverifikasi user langsung ke database SIMRS (PostgreSQL, read-on
 - DataTables server-side di semua tabel (fallback PHP bila CDN offline)
 - Dashboard Chart.js per-role + leaderboard teknisi (skor cepat+banyak) & pelapor (bulanan)
 - Change Request end-to-end (terpisah dari tiket): buat + tabel dinamis Jenis Perubahan (Penambahan/Perubahan/Design, 1–20 baris), daftar + API server-side, detail + tindak lanjut + diskusi/riwayat, edit/hapus admin, nomor CR-YYYYMM-XXXX anti-race, SLA jam kerja, notifikasi, widget dashboard + laporan + export
+- Transfer dua arah tiket ↔ CR (`transfers.php` + `transfer_ticket.php` + `transfer_cr.php`, migrasi `026_ticket_cr_transfers.sql`): menu sidebar untuk admin/teknisi, daftar record yang bisa ditransfer + pencarian, form prefilled yang tetap bisa diedit, lampiran disalin (bukan dipindah), record asal otomatis closed + catatan history + status/PIC terkunci dari Edit/aksi, tautan silang di halaman detail, unique index mencegah transfer ganda
 - Login via SIMRS (opsional, PostgreSQL): verifikasi live HMAC-SHA256+bcrypt replika SIMRS (read-only), JIT provisioning sebagai pelapor, divisi dari ruangan, promosi admin/teknisi manual, nama/password ikut SIMRS, divisi helpdesk bisa diubah via Profil (override lokal)
 - Drive & Dokumen internal (`drive.php` + `drive_action.php` + `drive_download.php`, migrasi `020_drive.sql`): folder hierarkis maks 5 level + subfolder, upload multi-file (10 file/request, 50MB/file, 500MB/user), preview gambar/PDF, pencarian global, sharing privat/divisi/publik + share per-user (view/edit, menurun ke subfolder), download aman via cek hak, notifikasi saat di-share, audit `activity_log`
 - Undangan Rapat Digital (`meetings.php` + `meeting_invite.php` + `meeting_room.php`, migrasi `023_meetings.sql`): buat rapat (admin/teknisi, host = pembuat), QR + link undangan yang bisa diacak/dinonaktifkan, form peserta publik tanpa login (nama/instalasi/bagian/ruangan wajib), absensi + export CSV, notulensi feed kolaboratif host + peserta via token pribadi, kunci registrasi/notulensi terpisah, undangan cetak/PDF A5, library QR lokal tanpa CDN
@@ -355,6 +363,24 @@ Migrasi:
 
 ```bash
 psql -U postgres -d helpdesk_db -f migrations/024_announcements.sql
+```
+
+### Transfer Tiket ↔ Change Request
+
+**Akses:** admin dan teknisi (pelapor tidak dapat melakukan transfer). Buka menu **Change Request → Transfer Tiket ↔ CR** (`transfers.php`), lalu pilih record dari daftar **Tiket → Change Request** atau **Change Request → Tiket**. Pencarian mencakup nomor, judul, aplikasi, modul, fitur, dan divisi/unit.
+
+**Alur transfer:**
+
+1. Form tujuan terisi otomatis dari record asal dan tetap bisa diedit sebelum disimpan.
+2. Bila record asal punya lampiran, lampiran dapat disalin ke record tujuan (file asli tetap utuh, bukan dipindahkan).
+3. Setelah disimpan, record baru dibuat di sisi tujuan dan record asal otomatis berstatus **closed** beserta catatan riwayat transfer.
+4. Kedua record saling tertaut di halaman detail. Record asal bersifat arsip: aksi status/PIC dikunci dan hanya komentar yang diizinkan; status di halaman Edit juga dikunci `closed`.
+5. Satu record asal hanya dapat menghasilkan satu record tujuan (dijaga unique partial index), sehingga double-submit/race condition tidak membuat transfer ganda.
+
+Migrasi:
+
+```bash
+psql -U postgres -d helpdesk_db -f migrations/026_ticket_cr_transfers.sql
 ```
 
 ### Menambah Pengguna Baru

@@ -1,6 +1,7 @@
 <?php
 require_once 'config.php';
 require_once 'includes/cr_auth.php';
+require_once 'includes/transfer.php';
 requireLogin();
 
 $user = getCurrentUser();
@@ -39,6 +40,9 @@ if (!canEditCr($cr, $user)) {
     require_once 'includes/footer.php';
     exit;
 }
+
+// CR yang sudah ditransfer bersifat arsip: status tidak boleh diubah lewat Edit.
+$editTransferTarget = getTransferTargetForCr($conn, $id);
 
 // Preload baris rincian existing untuk tabel dinamis
 $existingItems = [];
@@ -83,6 +87,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $keteranganRaw = trim($_POST['keterangan'] ?? '');
     $priority = trim($_POST['priority'] ?? '');
     $status = trim($_POST['status'] ?? '');
+    if ($editTransferTarget) $status = 'closed';
     $reportFor = (int)$cr['user_id'];
     $cand = (int)($_POST['report_for'] ?? 0);
     if ($cand > 0) {
@@ -95,6 +100,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedPicIds = $_POST['pic_ids'] ?? [];
     if (!is_array($postedPicIds)) $postedPicIds = [$postedPicIds];
     $postedPicIds = array_values(array_unique(array_filter(array_map('intval', $postedPicIds), fn($x) => $x > 0)));
+    // CR yang sudah ditransfer bersifat arsip: PIC tidak boleh diubah lewat Edit.
+    if ($editTransferTarget) $postedPicIds = $currentPicIds;
 
     // Tabel dinamis paralel (mirror create_cr.php)
     $postJenis = $_POST['jenis'] ?? [];
@@ -189,10 +196,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // Validasi PIC multi-person: opsional (boleh kosong = belum diassign),
     // maks 10, hanya user aktif role admin/teknisi.
-    if (!$err && count($postedPicIds) > 10) {
+    if (!$err && !$editTransferTarget && count($postedPicIds) > 10) {
         $err = 'Maksimal 10 PIC per CR.';
     }
-    if (!$err && !empty($postedPicIds)) {
+    if (!$err && !$editTransferTarget && !empty($postedPicIds)) {
         $place = [];
         foreach ($postedPicIds as $i => $uid) $place[] = '$' . ($i + 1);
         $pchk = pg_query_params($conn, "SELECT id FROM users WHERE id IN (" . implode(',', $place) . ") AND is_active = TRUE AND role IN ('admin','teknisi')", $postedPicIds);
@@ -271,7 +278,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!$ins) { $ok = false; break; }
                 }
             }
-            if ($ok) {
+            if ($ok && !$editTransferTarget) {
                 [$picOk, $picErr] = setCrPics($conn, $id, $postedPicIds, $user['id']);
                 if (!$picOk) {
                     $ok = false;
@@ -436,12 +443,16 @@ $todayMin = date('Y-m-d') . 'T00:00';
                     <div class="border rounded-3 p-2" style="max-height:220px;overflow-y:auto;">
                         <?php foreach ($picCandidates as $pc): ?>
                         <label class="form-check mb-1">
-                            <input type="checkbox" class="form-check-input" name="pic_ids[]" value="<?php echo (int)$pc['id']; ?>" <?php echo in_array((int)$pc['id'], $currentPicIds, true) ? 'checked' : ''; ?>>
+                            <input type="checkbox" class="form-check-input" name="pic_ids[]" value="<?php echo (int)$pc['id']; ?>" <?php echo in_array((int)$pc['id'], $currentPicIds, true) ? 'checked' : ''; ?> <?php echo $editTransferTarget ? 'disabled' : ''; ?>>
                             <span class="form-check-label"><?php echo htmlspecialchars($pc['name']); ?> <small class="text-secondary">@<?php echo htmlspecialchars($pc['username']); ?> · <?php echo htmlspecialchars($pc['role']); ?></small></span>
                         </label>
                         <?php endforeach; ?>
                     </div>
-                    <div class="form-text">Hanya admin yang bisa mengubah PIC. Kosong = belum diassign.</div>
+                    <?php if ($editTransferTarget): ?>
+                        <div class="form-text text-danger">PIC dikunci karena CR sudah ditransfer ke <?php echo e($editTransferTarget['ticket_number']); ?>.</div>
+                    <?php else: ?>
+                        <div class="form-text">Hanya admin yang bisa mengubah PIC. Kosong = belum diassign.</div>
+                    <?php endif; ?>
                     <?php else: ?>
                     <p class="text-secondary small mb-0">Tidak ada kandidat PIC aktif.</p>
                     <?php endif; ?>
@@ -465,11 +476,14 @@ $todayMin = date('Y-m-d') . 'T00:00';
                 </div>
                 <div class="mb-0">
                     <label for="status" class="form-label">Status</label>
-                    <select id="status" name="status" class="form-select" required>
+                    <select id="status" name="status" class="form-select" required <?php echo $editTransferTarget ? 'disabled' : ''; ?>>
                         <?php foreach ($statuses as $st): ?>
                             <option value="<?php echo $st; ?>" <?php echo $cr['status'] === $st ? 'selected' : ''; ?>><?php echo $st; ?></option>
                         <?php endforeach; ?>
                     </select>
+                    <?php if ($editTransferTarget): ?>
+                        <div class="form-text text-danger">Status dikunci (closed) karena CR sudah ditransfer ke <?php echo e($editTransferTarget['ticket_number']); ?>.</div>
+                    <?php endif; ?>
                 </div>
             </div></div>
             <div class="d-flex gap-2">

@@ -3,6 +3,7 @@
 // Mirror ticket_action.php untuk tabel change_requests/* (file tiket tidak diubah).
 require_once 'config.php';
 require_once 'includes/cr_auth.php';
+require_once 'includes/transfer.php';
 require_once __DIR__ . '/includes/telegram.php';
 requireLogin();
 requirePost();
@@ -34,6 +35,15 @@ pg_free_result($r);
 if (!canActOnCr($cr, $user)) {
     pg_close($conn);
     header('Location: cr_list.php');
+    exit;
+}
+
+// Record yang sudah ditransfer bersifat arsip: hanya komentar yang diizinkan.
+$transferTarget = getTransferTargetForCr($conn, $id);
+if ($transferTarget && $action !== 'comment') {
+    pg_close($conn);
+    $_SESSION['flash_error'] = 'CR ini sudah ditransfer ke tiket ' . $transferTarget['ticket_number'] . '. Hanya komentar yang diizinkan.';
+    header('Location: view_cr.php?id=' . $id);
     exit;
 }
 
@@ -212,7 +222,7 @@ try {
         notifyUser($conn, $newAssigned, 'CR ' . $cr['cr_number'] . ' diassign ke Anda', $user['name'] . ': ' . $plain, $link);
     }
     $tgText = ($action === 'comment' ? '💬 <b>' . e($cr['cr_number']) . '</b> komentar baru' : '📋 <b>' . e($cr['cr_number']) . '</b>: ' . e($from) . ' → <b>' . e($to ?? $from) . '</b>')
-        . "\n" . e($cr['title']) . "\n👤 " . e($user['name']) . ': ' . e($plain) . "\n" . tgAssigneeLine($conn, $newAssigned);
+        . "\n" . e($cr['aplikasi']) . ' — ' . e($cr['fitur']) . "\n👤 " . e($user['name']) . ': ' . e($plain) . "\n" . tgAssigneeLine($conn, $newAssigned);
     tgNotifyEvent($tgText);
     $_SESSION['flash_ok'] = $action === 'comment' ? 'Komentar ditambahkan.' : ('Status: ' . $from . ' → ' . ($to ?? $from) . ' tersimpan.');
 } catch (Exception $ex) {

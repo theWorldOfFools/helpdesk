@@ -2,6 +2,7 @@
 // Aksi Tindak Lanjut tiket — POST only + CSRF + wajib catatan.
 // Pisahan dari edit_ticket.php (yang kini admin-only).
 require_once 'config.php';
+require_once 'includes/transfer.php';
 require_once __DIR__ . '/includes/telegram.php';
 requireLogin();
 requirePost();
@@ -33,6 +34,15 @@ pg_free_result($r);
 if (!canActOnTicket($ticket, $user)) {
     pg_close($conn);
     header('Location: index.php');
+    exit;
+}
+
+// Record yang sudah ditransfer bersifat arsip: hanya komentar yang diizinkan.
+$transferTarget = getTransferTargetForTicket($conn, $id);
+if ($transferTarget && $action !== 'comment') {
+    pg_close($conn);
+    $_SESSION['flash_error'] = 'Tiket ini sudah ditransfer ke ' . $transferTarget['cr_number'] . '. Hanya komentar yang diizinkan.';
+    header('Location: view_ticket.php?id=' . $id);
     exit;
 }
 
